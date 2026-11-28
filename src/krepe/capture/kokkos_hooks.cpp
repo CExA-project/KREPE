@@ -68,8 +68,17 @@ struct KernelState {
   std::uint32_t device_id;
   std::uint64_t invocation;
   std::string dump_path;
+  bool defer_dump_until_reduction_returns = false;
 };
 
+struct ReductionLaunch {
+  std::string_view label;
+  void (*prepare)(const void*);
+  const void* inputs;
+  std::uint64_t dump_kernel_id = 0;
+};
+
+thread_local ReductionLaunch* pending_multi_result_reduction = nullptr;
 std::unordered_map<std::uint64_t, KernelState> kernel_states;
 std::unordered_map<std::string, std::uint64_t> kernel_invocations;
 Kokkos_Tools_toolInvokedFenceFunction tool_fence = nullptr;
@@ -294,46 +303,58 @@ std::optional<std::uint64_t> allocation_data_size(
 }
 
 void begin_kernel(const char* label, const std::uint32_t device_id,
-                  std::uint64_t* kernel_id) {
+                  std::uint64_t* kernel_id, bool is_reduction = false) {
   const std::uint64_t id         = next_kernel_id.fetch_add(1);
   const std::string kernel_label = label_or_unknown(label);
   std::uint64_t invocation       = 0;
-  bool dump_this_kernel          = false;
 
   if (kernel_id != nullptr) {
     *kernel_id = id;
+  }
+  ReductionLaunch* reduction = nullptr;
+  if (is_reduction && pending_multi_result_reduction != nullptr &&
+      pending_multi_result_reduction->label == kernel_label) {
+    reduction                      = pending_multi_result_reduction;
+    pending_multi_result_reduction = nullptr;
   }
 
   {
     std::lock_guard<std::mutex> lock(state_mutex);
     invocation = ++kernel_invocations[kernel_label];
-    dump_this_kernel =
-        should_dump_views_for_invocation(kernel_label, invocation);
-    kernel_states[id] = {device_id, invocation, {}};
+    if (!should_dump_views_for_invocation(kernel_label, invocation)) {
+      return;
+    }
+    kernel_states[id] = {
+        .device_id                          = device_id,
+        .invocation                         = invocation,
+        .dump_path                          = {},
+        .defer_dump_until_reduction_returns = reduction != nullptr};
   }
 
-  if (dump_this_kernel) {
-    log_line("capture_started label=\"", kernel_label,
-             "\" invocation=", invocation, " kernel_id=", id);
-    Kokkos_Tools_toolInvokedFenceFunction fence = nullptr;
-    {
-      std::lock_guard<std::mutex> lock(state_mutex);
-      fence = tool_fence;
-    }
-    if (fence != nullptr) {
-      fence(device_id);
-    }
-    const krepe::ViewDumpResult result =
-        dump_input_views(kernel_label, id, invocation);
+  if (reduction != nullptr) {
+    reduction->dump_kernel_id = id;
+    reduction->prepare(reduction->inputs);
+  }
+  log_line("capture_started label=\"", kernel_label,
+           "\" invocation=", invocation, " kernel_id=", id);
+  Kokkos_Tools_toolInvokedFenceFunction fence = nullptr;
+  {
     std::lock_guard<std::mutex> lock(state_mutex);
-    auto it = kernel_states.find(id);
-    if (it != kernel_states.end() && result.ok) {
-      it->second.dump_path = result.filename;
-    }
+    fence = tool_fence;
+  }
+  if (fence != nullptr) {
+    fence(device_id);
+  }
+  const krepe::ViewDumpResult result =
+      dump_input_views(kernel_label, id, invocation);
+  std::lock_guard<std::mutex> lock(state_mutex);
+  auto it = kernel_states.find(id);
+  if (it != kernel_states.end() && result.ok) {
+    it->second.dump_path = result.filename;
   }
 }
 
-void end_kernel(const std::uint64_t kernel_id) {
+void end_kernel(const std::uint64_t kernel_id, bool after_copy = false) {
   std::string dump_path;
   std::uint32_t device_id                     = 0;
   std::uint64_t invocation                    = 0;
@@ -343,6 +364,7 @@ void end_kernel(const std::uint64_t kernel_id) {
     fence   = tool_fence;
     auto it = kernel_states.find(kernel_id);
     if (it != kernel_states.end()) {
+      if (it->second.defer_dump_until_reduction_returns && !after_copy) return;
       device_id  = it->second.device_id;
       invocation = it->second.invocation;
       dump_path  = it->second.dump_path;
@@ -361,6 +383,28 @@ void end_kernel(const std::uint64_t kernel_id) {
 }  // namespace
 
 extern "C" {
+KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_run_multi_result_reduction(
+    const char* label, void (*prepare)(const void*), const void* inputs,
+    void (*launch)(const void*), const void* context) {
+  ReductionLaunch reduction{label, prepare, inputs};
+  auto* const outer_reduction    = pending_multi_result_reduction;
+  pending_multi_result_reduction = &reduction;
+  try {
+    launch(context);
+  } catch (...) {
+    pending_multi_result_reduction = outer_reduction;
+    if (reduction.dump_kernel_id != 0) {
+      const std::scoped_lock lock(state_mutex);
+      kernel_states.erase(reduction.dump_kernel_id);
+    }
+    throw;
+  }
+  pending_multi_result_reduction = outer_reduction;
+  if (reduction.dump_kernel_id != 0) {
+    end_kernel(reduction.dump_kernel_id, true);
+  }
+}
+
 KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_add_metadata(const char* key,
                                                         const char* value,
                                                         std::size_t size) {
@@ -453,7 +497,7 @@ KOKKOS_HOOKS_EXPORT void kokkosp_end_parallel_for(
 KOKKOS_HOOKS_EXPORT void kokkosp_begin_parallel_reduce(
     const char* label, const std::uint32_t device_id,
     std::uint64_t* kernel_id) {
-  begin_kernel(label, device_id, kernel_id);
+  begin_kernel(label, device_id, kernel_id, true);
 }
 
 KOKKOS_HOOKS_EXPORT void kokkosp_end_parallel_reduce(

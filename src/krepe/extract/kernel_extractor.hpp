@@ -5,7 +5,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 #include <Kokkos_Core.hpp>
 #include <krepe/common/extended_lambda_utils.hpp>
@@ -56,6 +59,36 @@ void register_team_policy(const char* space, const char* schedule,
 bool next_invocation_will_dump(const char* kernel_name);
 void clear_registered_views();
 void register_view(void* data, const char* space);
+void run_multi_result_reduction(const char* label, void (*prepare)(const void*),
+                                const void* inputs, void (*launch)(const void*),
+                                const void* context);
+
+template <class Action>
+void invoke_reduction_action(const void* context) {
+  (*static_cast<const Action*>(context))();
+}
+
+template <class Prepare, class Launch>
+void run_multi_result_reduction(const char* label, const Prepare& prepare,
+                                const Launch& launch) {
+  run_multi_result_reduction(label, invoke_reduction_action<Prepare>, &prepare,
+                             invoke_reduction_action<Launch>, &launch);
+}
+
+template <class Result>
+void register_reduction_result(Result& result) {
+  using T = std::remove_cvref_t<Result>;
+  if constexpr (Kokkos::is_reducer_v<T>) {
+    auto view = result.view();
+    register_reduction_result(view);
+  } else if constexpr (Kokkos::is_view_v<T>) {
+    register_view(result.data(), T::memory_space::name());
+  } else if constexpr (std::is_pointer_v<T>) {
+    register_view(result, Kokkos::HostSpace::name());
+  } else {
+    register_view(std::addressof(result), Kokkos::HostSpace::name());
+  }
+}
 
 template <std::integral IndexType>
 constexpr std::pair<std::size_t, bool> get_index_type_props() {
@@ -226,6 +259,27 @@ void parallel_for(const std::string& label, const Policy& policy,
     Kokkos::parallel_for(label, policy, replay_functor(functor));
   } else {
     Kokkos::parallel_for(label, policy, functor);
+  }
+}
+
+/** @brief Runs a reduction and captures the selected policy and functor. */
+template <class Policy, class Functor, class... Results>
+void parallel_reduce(const std::string& label, const Policy& policy,
+                     const Functor& functor, Results&&... results) {
+  const auto prepare = [&] {
+    impl::register_bounds(policy);
+    replay_functor(functor);
+    (impl::register_reduction_result(results), ...);
+  };
+  const auto launch = [&] {
+    Kokkos::parallel_reduce(label, policy, functor,
+                            std::forward<Results>(results)...);
+  };
+  if constexpr (sizeof...(Results) > 1) {
+    impl::run_multi_result_reduction(label.c_str(), prepare, launch);
+  } else {
+    if (impl::next_invocation_will_dump(label.c_str())) prepare();
+    launch();
   }
 }
 
