@@ -76,9 +76,10 @@ struct ReductionLaunch {
   void (*prepare)(const void*);
   const void* inputs;
   std::uint64_t dump_kernel_id = 0;
+  std::vector<krepe::ActiveAllocation> results{};
 };
 
-thread_local ReductionLaunch* pending_multi_result_reduction = nullptr;
+thread_local ReductionLaunch* current_reduction = nullptr;
 std::unordered_map<std::uint64_t, KernelState> kernel_states;
 std::unordered_map<std::string, std::uint64_t> kernel_invocations;
 Kokkos_Tools_toolInvokedFenceFunction tool_fence = nullptr;
@@ -190,10 +191,12 @@ krepe::ViewDumpResult dump_input_views(const std::string& label,
   return result;
 }
 
+krepe::AllocationSnapshot snapshot_outputs(std::uint64_t kernel_id);
+
 void dump_output_views(const std::string& dump_path,
                        const std::uint64_t kernel_id,
                        const std::uint64_t invocation) {
-  const krepe::AllocationSnapshot snapshot = allocation_tracker.snapshot();
+  const auto snapshot = snapshot_outputs(kernel_id);
   krepe::ViewDumpResult result =
       krepe::append_kernel_output(snapshot, dump_path);
   if (result.ok) {
@@ -246,6 +249,29 @@ std::optional<std::uint64_t> validated_data_size(
 
   const auto available = static_cast<std::uint64_t>(allocation_size - offset);
   return available >= reported_size ? reported_size : 0;
+}
+
+krepe::AllocationSnapshot snapshot_outputs(std::uint64_t kernel_id) {
+  auto snapshot = allocation_tracker.snapshot();
+  if (current_reduction == nullptr ||
+      current_reduction->dump_kernel_id != kernel_id)
+    return snapshot;
+  for (const auto& result : current_reduction->results) {
+    const auto contains_result =
+        [&](const krepe::ActiveAllocation& allocation) {
+          const auto& record = allocation.record;
+          return record.space == result.record.space &&
+                 record.data_size_known &&
+                 validated_data_size(record.p_data, record.size, result.ptr,
+                                     result.record.size) == result.record.size;
+        };
+    if (result.ptr != nullptr &&
+        std::ranges::none_of(snapshot.allocations, contains_result)) {
+      snapshot.allocations.push_back(result);
+      snapshot.active_bytes += result.record.size;
+    }
+  }
+  return snapshot;
 }
 
 std::optional<std::uint64_t> allocation_data_size(
@@ -312,16 +338,17 @@ void begin_kernel(const char* label, const std::uint32_t device_id,
     *kernel_id = id;
   }
   ReductionLaunch* reduction = nullptr;
-  if (is_reduction && pending_multi_result_reduction != nullptr &&
-      pending_multi_result_reduction->label == kernel_label) {
-    reduction                      = pending_multi_result_reduction;
-    pending_multi_result_reduction = nullptr;
+  if (is_reduction && current_reduction != nullptr &&
+      current_reduction->dump_kernel_id == 0 &&
+      current_reduction->label == kernel_label) {
+    reduction = current_reduction;
   }
 
   {
     std::lock_guard<std::mutex> lock(state_mutex);
     invocation = ++kernel_invocations[kernel_label];
     if (!should_dump_views_for_invocation(kernel_label, invocation)) {
+      if (reduction) current_reduction = nullptr;
       return;
     }
     kernel_states[id] = {
@@ -383,26 +410,25 @@ void end_kernel(const std::uint64_t kernel_id, bool after_copy = false) {
 }  // namespace
 
 extern "C" {
-KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_run_multi_result_reduction(
+KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_run_reduction(
     const char* label, void (*prepare)(const void*), const void* inputs,
     void (*launch)(const void*), const void* context) {
   ReductionLaunch reduction{label, prepare, inputs};
-  auto* const outer_reduction    = pending_multi_result_reduction;
-  pending_multi_result_reduction = &reduction;
+  auto* const outer_reduction = current_reduction;
+  current_reduction           = &reduction;
   try {
     launch(context);
+    if (reduction.dump_kernel_id != 0)
+      end_kernel(reduction.dump_kernel_id, true);
   } catch (...) {
-    pending_multi_result_reduction = outer_reduction;
+    current_reduction = outer_reduction;
     if (reduction.dump_kernel_id != 0) {
       const std::scoped_lock lock(state_mutex);
       kernel_states.erase(reduction.dump_kernel_id);
     }
     throw;
   }
-  pending_multi_result_reduction = outer_reduction;
-  if (reduction.dump_kernel_id != 0) {
-    end_kernel(reduction.dump_kernel_id, true);
-  }
+  current_reduction = outer_reduction;
 }
 
 KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_add_metadata(const char* key,
@@ -478,9 +504,15 @@ KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_clear_registered_views() {
   allocation_tracker.clear_used_allocations();
 }
 
-KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_register_view(void* data,
-                                                         const char* space) {
+KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_register_buffer(
+    const void* data, const char* space, const std::size_t* result_size) {
   allocation_tracker.record_used_allocation(space, data);
+  if (result_size != nullptr && current_reduction != nullptr) {
+    auto& results = current_reduction->results;
+    results.push_back({data,
+                       {"reduction_result_" + std::to_string(results.size()),
+                        space, data, *result_size, *result_size, true}});
+  }
 }
 
 KOKKOS_HOOKS_EXPORT void kokkosp_begin_parallel_for(

@@ -32,13 +32,12 @@ void (*register_team_policy_function)(const char* space, const char*,
                                       int, int, int, int)            = nullptr;
 bool (*next_invocation_will_dump_function)(const char*)              = nullptr;
 void (*clear_registered_views_function)()                            = nullptr;
-void (*register_view_function)(void* data, const char*)              = nullptr;
+void (*register_buffer_function)(const void*, const char*,
+                                 const std::size_t*)                 = nullptr;
 
-void (*run_multi_result_reduction_function)(const char* label,
-                                            void (*prepare)(const void*),
-                                            const void* inputs,
-                                            void (*launch)(const void*),
-                                            const void* context) = nullptr;
+void (*run_reduction_function)(const char* label, void (*prepare)(const void*),
+                               const void* inputs, void (*launch)(const void*),
+                               const void* context) = nullptr;
 }  // namespace
 
 std::optional<bool> has_kernel_dump_tool = std::nullopt;
@@ -78,10 +77,10 @@ bool init_internal_functions_from_tool() {
                                  next_invocation_will_dump_function) &&
          load_function_from_tool("krepe_kernel_dump_clear_registered_views",
                                  clear_registered_views_function) &&
-         load_function_from_tool("krepe_kernel_dump_register_view",
-                                 register_view_function) &&
-         load_function_from_tool("krepe_kernel_dump_run_multi_result_reduction",
-                                 run_multi_result_reduction_function);
+         load_function_from_tool("krepe_kernel_dump_register_buffer",
+                                 register_buffer_function) &&
+         load_function_from_tool("krepe_kernel_dump_run_reduction",
+                                 run_reduction_function);
 }
 #else
 bool init_internal_functions_from_tool() { return false; }
@@ -92,10 +91,9 @@ void init_internal_functions() {
     if (init_internal_functions_from_tool()) {
       has_kernel_dump_tool = true;
     } else {
-      run_multi_result_reduction_function =
-          [](const char*, void (*)(const void*), const void*,
-             void (*launch)(const void*),
-             const void* context) { launch(context); };
+      run_reduction_function = [](auto, auto, auto, auto launch, auto context) {
+        launch(context);
+      };
       add_metadata_function     = [](const char*, const char*, std::size_t) {};
       copy_functor_function     = [](const std::byte*, std::size_t) {};
       copy_nvcc_lambda_function = [](const std::byte*, std::size_t,
@@ -113,7 +111,8 @@ void init_internal_functions() {
                                          int, int) {};
       next_invocation_will_dump_function = [](const char*) { return false; };
       clear_registered_views_function    = []() {};
-      register_view_function             = [](void*, const char*) {};
+      register_buffer_function           = [](const void*, const char*,
+                                    const std::size_t*) {};
       has_kernel_dump_tool               = false;
     }
   }
@@ -183,14 +182,20 @@ void clear_registered_views() {
 
 void register_view(void* data, const char* space) {
   init_internal_functions();
-  register_view_function(data, space);
+  register_buffer_function(data, space, nullptr);
 }
 
-void run_multi_result_reduction(const char* label, void (*prepare)(const void*),
-                                const void* inputs, void (*launch)(const void*),
-                                const void* context) {
+void register_result_buffer(const void* data, std::size_t size,
+                            const char* space) {
   init_internal_functions();
-  run_multi_result_reduction_function(label, prepare, inputs, launch, context);
+  register_buffer_function(data, space, &size);
+}
+
+void run_reduction(const char* label, void (*prepare)(const void*),
+                   const void* inputs, void (*launch)(const void*),
+                   const void* context) {
+  init_internal_functions();
+  run_reduction_function(label, prepare, inputs, launch, context);
 }
 
 }  // namespace impl

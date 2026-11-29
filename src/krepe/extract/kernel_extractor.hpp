@@ -5,7 +5,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -59,9 +61,11 @@ void register_team_policy(const char* space, const char* schedule,
 bool next_invocation_will_dump(const char* kernel_name);
 void clear_registered_views();
 void register_view(void* data, const char* space);
-void run_multi_result_reduction(const char* label, void (*prepare)(const void*),
-                                const void* inputs, void (*launch)(const void*),
-                                const void* context);
+void register_result_buffer(const void* data, std::size_t size,
+                            const char* space);
+void run_reduction(const char* label, void (*prepare)(const void*),
+                   const void* inputs, void (*launch)(const void*),
+                   const void* context);
 
 template <class Action>
 void invoke_reduction_action(const void* context) {
@@ -69,24 +73,47 @@ void invoke_reduction_action(const void* context) {
 }
 
 template <class Prepare, class Launch>
-void run_multi_result_reduction(const char* label, const Prepare& prepare,
-                                const Launch& launch) {
-  run_multi_result_reduction(label, invoke_reduction_action<Prepare>, &prepare,
-                             invoke_reduction_action<Launch>, &launch);
+void capture_reduction(const char* label, const Prepare& prepare,
+                       const Launch& launch) {
+  run_reduction(label, invoke_reduction_action<Prepare>, &prepare,
+                invoke_reduction_action<Launch>, &launch);
 }
 
-template <class Result>
-void register_reduction_result(Result& result) {
+template <class Functor>
+concept ScalarReductionFunctor = !std::is_array_v<typename Functor::value_type>;
+
+template <class Result, class Functor>
+void register_reduction_result(
+    Result& result, const Functor& functor,
+    const char* space  = Kokkos::HostSpace::name(),
+    std::size_t extent = std::numeric_limits<std::size_t>::max()) {
   using T = std::remove_cvref_t<Result>;
   if constexpr (Kokkos::is_reducer_v<T>) {
     auto view = result.view();
-    register_reduction_result(view);
+    register_reduction_result(view, result);
   } else if constexpr (Kokkos::is_view_v<T>) {
-    register_view(result.data(), T::memory_space::name());
-  } else if constexpr (std::is_pointer_v<T>) {
-    register_view(result, Kokkos::HostSpace::name());
+    auto* data = result.data();
+    if constexpr (T::rank == 0) {
+      register_result_buffer(data, sizeof(*data), T::memory_space::name());
+    } else {
+      register_reduction_result(data, functor, T::memory_space::name(),
+                                result.extent(0));
+    }
+  } else if constexpr (std::is_array_v<T> || std::is_pointer_v<T>) {
+    if constexpr (std::is_array_v<T>) extent = std::extent_v<T>;
+    std::size_t count = 1;
+    if constexpr (!ScalarReductionFunctor<Functor>) {
+      if (!std::in_range<unsigned int>(+functor.value_count)) {
+        throw std::length_error("Invalid reduction value_count");
+      }
+      count = static_cast<std::size_t>(functor.value_count);
+    }
+    if (count > extent) {
+      throw std::length_error("Reduction output exceeds buffer size");
+    }
+    register_result_buffer(result, count * sizeof(*result), space);
   } else {
-    register_view(std::addressof(result), Kokkos::HostSpace::name());
+    register_result_buffer(std::addressof(result), sizeof(T), space);
   }
 }
 
@@ -269,18 +296,13 @@ void parallel_reduce(const std::string& label, const Policy& policy,
   const auto prepare = [&] {
     impl::register_bounds(policy);
     replay_functor(functor);
-    (impl::register_reduction_result(results), ...);
+    (impl::register_reduction_result(results, functor), ...);
   };
   const auto launch = [&] {
     Kokkos::parallel_reduce(label, policy, functor,
                             std::forward<Results>(results)...);
   };
-  if constexpr (sizeof...(Results) > 1) {
-    impl::run_multi_result_reduction(label.c_str(), prepare, launch);
-  } else {
-    if (impl::next_invocation_will_dump(label.c_str())) prepare();
-    launch();
-  }
+  impl::capture_reduction(label.c_str(), prepare, launch);
 }
 
 void add_metadata(const std::string& key, const std::string& value);
