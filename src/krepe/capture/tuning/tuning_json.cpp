@@ -6,28 +6,39 @@
 #include <algorithm>
 #include <cerrno>
 #include <climits>
-#include <cstdio>
-#include <cstdlib>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <limits>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 namespace krepe {
 namespace {
 
-std::vector<int> generate_chunk_size_candidates(int captured,
-                                                std::uint64_t max_work,
-                                                IndexTypeDesc index_type) {
+template <class Policy>
+std::vector<int> generate_chunk_size_candidates(const Policy& policy,
+                                                std::uint64_t max_work) {
   if (max_work == 0) return {};
 
+  const int captured = policy.chunk_size;
   std::vector<int> values;
   if (captured > 0) values.push_back(captured);
 
+  const auto index_type = policy.index_type_desc;
   const auto index_bits = index_type.size * CHAR_BIT - index_type.is_signed;
   const auto value_bits =
       std::min<std::size_t>(index_bits, std::numeric_limits<int>::digits);
   for (std::size_t bit = 0; bit < value_bits; ++bit) {
-    const int chunk = 1 << bit;
-    if (static_cast<std::uint64_t>(chunk) > max_work) break;
+    const int chunk = static_cast<int>(1U << bit);
+    if (std::cmp_greater(chunk, max_work)) break;
     if (chunk != captured) values.push_back(chunk);
   }
   return values;
@@ -37,13 +48,11 @@ std::vector<int> chunk_size_candidates_for_policy(
     const CapturedPolicy& policy) {
   if (const auto* range = std::get_if<RangePolicyDesc>(&policy)) {
     const auto max_work = range->end - range->begin;
-    return generate_chunk_size_candidates(range->chunk_size, max_work,
-                                          range->index_type_desc);
+    return generate_chunk_size_candidates(*range, max_work);
   }
   if (const auto* team = std::get_if<TeamPolicyDesc>(&policy)) {
-    return generate_chunk_size_candidates(team->chunk_size,
-                                          std::max(0, team->league_size),
-                                          team->index_type_desc);
+    return generate_chunk_size_candidates(*team,
+                                          std::max(0, team->league_size));
   }
   return {};
 }
@@ -92,9 +101,11 @@ std::error_code write_adeca_json(const std::filesystem::path& path,
   std::error_code error;
   if (dprintf(fd, "%s", json.c_str()) < 0)
     error = {errno, std::generic_category()};
-  if (close(fd) != 0) error = {errno, std::generic_category()};
+  if (close(fd) != 0 && !error) error = {errno, std::generic_category()};
   if (!error) std::filesystem::rename(temporary, path, error);
-  if (error) std::remove(temporary.c_str());
+  if (error && ::unlink(temporary.c_str()) != 0 && errno != ENOENT) {
+    ::perror(temporary.c_str());
+  }
   return error;
 }
 
