@@ -5,7 +5,7 @@ add_library(krepe_capture SHARED)
 add_library(KREPE::capture ALIAS krepe_capture)
 target_sources(
   krepe_capture
-  PRIVATE allocation_tracker.cpp memory_copy.cpp view_dump.cpp kokkos_hooks.cpp
+  PRIVATE allocation_tracker.cpp memory_copy.cpp tuning/tuning_json.cpp view_dump.cpp kokkos_hooks.cpp
   PRIVATE FILE_SET
           common_headers
           TYPE

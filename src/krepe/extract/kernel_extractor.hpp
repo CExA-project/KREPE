@@ -37,11 +37,12 @@ void copy_nvcc_functor(const Functor& functor) {
 }
 #endif
 
-void register_scalar_policy(std::uint64_t N);
-void register_range_policy(const char* space, const char* schedule,
-                           std::size_t index_type_size, bool index_type_signed,
-                           std::uint64_t begin, std::uint64_t end,
-                           int chunk_size);
+using RegisterRangePolicy = void(const char* space, const char* schedule,
+                                 std::size_t index_type_size,
+                                 bool index_type_signed, std::uint64_t begin,
+                                 std::uint64_t end, int chunk_size);
+RegisterRangePolicy register_range_policy;
+RegisterRangePolicy register_implicit_range_policy;
 void register_mdrange_policy(const char* space, const char* schedule,
                              std::size_t rank, const char* outer_dir,
                              const char* inner_dir, std::size_t index_type_size,
@@ -98,21 +99,17 @@ const char* schedule_to_string() {
   }
 }
 
-inline void register_bounds(const std::size_t upper_bound) {
-  register_scalar_policy(static_cast<std::uint64_t>(upper_bound));
-}
-
 template <class... Args>
-void register_bounds(const Kokkos::RangePolicy<Args...>& policy) {
+void register_bounds(const Kokkos::RangePolicy<Args...>& policy,
+                     RegisterRangePolicy& record = register_range_policy) {
   using Policy = Kokkos::RangePolicy<Args...>;
   const auto [idx_type_size, idx_type_signed] =
       get_index_type_props<typename Policy::index_type>();
   const std::uint64_t begin = index_type_to_u64(policy.begin());
   const std::uint64_t end   = index_type_to_u64(policy.end());
-  register_range_policy(Policy::execution_space::name(),
-                        schedule_to_string<typename Policy::schedule_type>(),
-                        idx_type_size, idx_type_signed, begin, end,
-                        policy.chunk_size());
+  record(Policy::execution_space::name(),
+         schedule_to_string<typename Policy::schedule_type>(), idx_type_size,
+         idx_type_signed, begin, end, policy.chunk_size());
 }
 
 template <class... Args>
@@ -222,8 +219,19 @@ template <class Policy, class Functor>
 void parallel_for(const std::string& label, const Policy& policy,
                   Functor&& functor) {
   if (impl::next_invocation_will_dump(label.c_str())) {
-    impl::register_bounds(policy);
-    Kokkos::parallel_for(label, policy, replay_functor(functor));
+    if constexpr (std::is_convertible_v<const Policy&, std::size_t>) {
+      // parallel_for(label, N, functor) uses an implicit range [0, N).
+      using Space = typename Kokkos::Impl::FunctorPolicyExecutionSpace<
+          std::remove_cvref_t<Functor>, void>::execution_space;
+      const Kokkos::RangePolicy<Space> range(0,
+                                             static_cast<std::size_t>(policy));
+      impl::register_bounds(range, impl::register_implicit_range_policy);
+      Kokkos::parallel_for(label, range, replay_functor(functor));
+    } else {
+      // parallel_for(label, policy, functor) supplies the policy to capture.
+      impl::register_bounds(policy);
+      Kokkos::parallel_for(label, policy, replay_functor(functor));
+    }
   } else {
     Kokkos::parallel_for(label, policy, functor);
   }

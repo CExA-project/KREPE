@@ -144,7 +144,8 @@ void write_policy(hid_t policy_group, const ScalarPolicyDesc& policy) {
 }
 
 void write_policy(hid_t policy_group, const RangePolicyDesc& policy) {
-  write_string_attribute(policy_group, "type", "range");
+  write_string_attribute(policy_group, "type",
+                         policy.implicit ? "scalar" : "range");
   write_int_attribute(policy_group, "index_type_size",
                       policy.index_type_desc.size);
   write_int_attribute(policy_group, "index_type_signed",
@@ -253,11 +254,8 @@ ViewDumpResult create_kernel_dump(
     const std::vector<std::byte>& functor_data,
     const std::vector<std::byte>& nvcc_inner_lambda_data,
     const std::unordered_map<std::string, std::string>& metadata,
-    const std::variant<krepe::NoPolicyDesc, krepe::ScalarPolicyDesc,
-                       krepe::RangePolicyDesc, krepe::MDRangePolicyDesc,
-                       krepe::TeamPolicyDesc>& policy,
-    std::string_view label, std::uint64_t kernel_id,
-    std::uint64_t kernel_invocation) {
+    const CapturedPolicy& policy, std::string_view label,
+    std::uint64_t kernel_id, std::uint64_t kernel_invocation) {
   ViewDumpResult result;
   result.filename = dump_filename(label, kernel_id);
 

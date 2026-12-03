@@ -14,6 +14,7 @@ testing/
 /out/mytest
 CMakeUserPresets.json
 krepe_*.h5
+krepe_*.json
 
 # Documentation environment and generated site
 /.venv/
