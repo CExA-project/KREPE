@@ -394,17 +394,9 @@ KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_copy_nvcc_lambda(
 KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_register_range_policy(
     const char* space, const char* schedule, std::size_t index_type_size,
     bool index_type_signed, std::uint64_t begin, std::uint64_t end,
-    int chunk_size) {
+    int chunk_size, bool implicit) {
   policy = krepe::RangePolicyDesc({index_type_size, index_type_signed}, space,
-                                  schedule, begin, end, chunk_size);
-}
-
-KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_register_implicit_range_policy(
-    const char* space, const char* schedule, std::size_t index_type_size,
-    bool index_type_signed, std::uint64_t begin, std::uint64_t end,
-    int chunk_size) {
-  policy = krepe::RangePolicyDesc({index_type_size, index_type_signed}, space,
-                                  schedule, begin, end, chunk_size, true);
+                                  schedule, begin, end, chunk_size, implicit);
 }
 
 KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_register_mdrange_policy(
