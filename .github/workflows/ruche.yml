@@ -193,9 +193,9 @@ jobs:
 
     - name: Test
       run: |
-        # Use the Make replay target because ctest can complete launcher.sh
+        # Use the Make test targets because ctest can complete launcher.sh
         # and then hang under Ruche's srun.
         run \
           -m "${{ matrix.backend.modules }}" \
           ${{ matrix.backend.test }} \
-          make -C build -j1 krepe_run_replay_tests
+          make -C build -j1 krepe_run_replay_tests krepe_run_adeca_json_tests
