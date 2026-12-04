@@ -17,3 +17,4 @@ function(add_adeca_json_test kernel expected)
 endfunction()
 
 add_subdirectory(range_policy)
+add_subdirectory(team_policy)
