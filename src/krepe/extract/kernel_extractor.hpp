@@ -220,10 +220,7 @@ void parallel_for(const std::string& label, const Policy& policy,
   if (impl::next_invocation_will_dump(label.c_str())) {
     if constexpr (std::is_convertible_v<const Policy&, std::size_t>) {
       // parallel_for(label, N, functor) uses an implicit range [0, N).
-      using Space = typename Kokkos::Impl::FunctorPolicyExecutionSpace<
-          std::remove_cvref_t<Functor>, void>::execution_space;
-      const Kokkos::RangePolicy<Space> range(0,
-                                             static_cast<std::size_t>(policy));
+      const Kokkos::RangePolicy range(0, static_cast<std::size_t>(policy));
       impl::register_bounds(range, /*implicit=*/true);
       Kokkos::parallel_for(label, range, replay_functor(functor));
     } else {
