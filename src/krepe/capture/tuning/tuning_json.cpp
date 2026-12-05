@@ -36,11 +36,11 @@ std::vector<int> generate_chunk_size_candidates(const Policy& policy,
   const auto index_bits = index_type.size * CHAR_BIT - index_type.is_signed;
   const auto value_bits =
       std::min<std::size_t>(index_bits, std::numeric_limits<int>::digits);
-  unsigned int chunk = 1;
-  std::uint64_t max_chunk_size = std::min(max_work, std::uint64_t(1) << 30)
-  while (std::cmp_less_equal(chunk, max_chunk_size)) {
-    if (chunk != captured) values.push_back(chunk);
-    chunk <<= 1;
+  const auto max_chunk_size =
+      std::min<std::uint64_t>(max_work, (1U << value_bits) - 1);
+  for (unsigned int chunk = 1; std::cmp_less_equal(chunk, max_chunk_size);
+       chunk <<= 1) {
+    if (std::cmp_not_equal(chunk, captured)) values.push_back(chunk);
   }
   return values;
 }
