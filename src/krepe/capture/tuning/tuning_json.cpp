@@ -9,16 +9,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <string>
 #include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <unistd.h>
 
 namespace krepe {
 namespace {
@@ -94,20 +91,15 @@ std::string format_adeca_json(const CapturedPolicy& policy) {
 
 std::error_code write_adeca_json(const std::filesystem::path& path,
                                  const CapturedPolicy& policy) {
-  const auto json       = format_adeca_json(policy);
-  std::string temporary = path.string() + ".XXXXXX";
-  const int fd          = mkstemp(temporary.data());
-  if (fd < 0) return {errno, std::generic_category()};
-
-  std::error_code error;
-  if (dprintf(fd, "%s", json.c_str()) < 0)
-    error = {errno, std::generic_category()};
-  if (close(fd) != 0 && !error) error = {errno, std::generic_category()};
-  if (!error) std::filesystem::rename(temporary, path, error);
-  if (error && ::unlink(temporary.c_str()) != 0 && errno != ENOENT) {
-    ::perror(temporary.c_str());
+  const auto json = format_adeca_json(policy);
+  errno           = 0;
+  std::ofstream file(path);
+  if (file.is_open()) {
+    file << json;
+    file.close();
   }
-  return error;
+  if (file.fail()) return {errno ? errno : EIO, std::generic_category()};
+  return {};
 }
 
 }  // namespace krepe
