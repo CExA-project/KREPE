@@ -17,10 +17,7 @@ void (*add_metadata_function)(const char*, const char*, std::size_t) = nullptr;
 void (*copy_functor_function)(const std::byte*, std::size_t)         = nullptr;
 void (*copy_nvcc_lambda_function)(const std::byte*, std::size_t,
                                   const std::byte*, std::size_t)     = nullptr;
-void (*register_scalar_policy_function)(std::uint64_t)               = nullptr;
-void (*register_range_policy_function)(const char*, const char*, std::size_t,
-                                       bool, std::uint64_t, std::uint64_t,
-                                       int)                          = nullptr;
+decltype(&register_range_policy) register_range_policy_function      = nullptr;
 void (*register_mdrange_policy_function)(const char*, const char*, std::size_t,
                                          const char*, const char*, std::size_t,
                                          bool, const std::int64_t*,
@@ -48,7 +45,6 @@ bool load_function_from_tool(const char* name, FuncPtr& ptr) {
 
 bool init_internal_functions_from_tool() {
   dlerror();
-
   // TODO: print a warning when some (at least 1 but not all) functions cannot
   // be loaded to indicate that there is an issue
   return load_function_from_tool("krepe_kernel_dump_add_metadata",
@@ -57,8 +53,6 @@ bool init_internal_functions_from_tool() {
                                  copy_functor_function) &&
          load_function_from_tool("krepe_kernel_dump_copy_nvcc_lambda",
                                  copy_nvcc_lambda_function) &&
-         load_function_from_tool("krepe_kernel_dump_register_scalar_policy",
-                                 register_scalar_policy_function) &&
          load_function_from_tool("krepe_kernel_dump_register_range_policy",
                                  register_range_policy_function) &&
          load_function_from_tool("krepe_kernel_dump_register_mdrange_policy",
@@ -85,10 +79,9 @@ void init_internal_functions() {
       copy_functor_function     = [](const std::byte*, std::size_t) {};
       copy_nvcc_lambda_function = [](const std::byte*, std::size_t,
                                      const std::byte*, std::size_t) {};
-      register_scalar_policy_function = [](std::uint64_t) {};
       register_range_policy_function = [](const char*, const char*, std::size_t,
                                           bool, std::uint64_t, std::uint64_t,
-                                          int) {};
+                                          int, bool) {};
       register_mdrange_policy_function =
           [](const char*, const char*, std::size_t, const char*, const char*,
              std::size_t, bool, const std::int64_t*, const std::int64_t*,
@@ -117,18 +110,14 @@ void copy_functor(const std::byte* functor_data, std::size_t functor_size,
                             inner_functor_size);
 }
 
-void register_scalar_policy(std::uint64_t N) {
-  init_internal_functions();
-  register_scalar_policy_function(N);
-}
-
 void register_range_policy(const char* space, const char* schedule,
                            std::size_t index_type_size, bool index_type_signed,
                            std::uint64_t begin, std::uint64_t end,
-                           int chunk_size) {
+                           int chunk_size, bool implicit) {
   init_internal_functions();
   register_range_policy_function(space, schedule, index_type_size,
-                                 index_type_signed, begin, end, chunk_size);
+                                 index_type_signed, begin, end, chunk_size,
+                                 implicit);
 }
 
 void register_mdrange_policy(const char* space, const char* schedule,

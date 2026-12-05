@@ -108,3 +108,4 @@ if(Kokkos_ENABLE_CUDA OR Kokkos_ENABLE_HIP)
 endif()
 
 add_subdirectory(memory_copy)
+add_subdirectory(adeca_json)

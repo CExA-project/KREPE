@@ -7,8 +7,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -39,6 +41,7 @@ struct RangePolicyDesc {
   std::uint64_t begin;
   std::uint64_t end;
   int chunk_size;
+  bool implicit = false;
 };
 
 struct MDRangePolicyDesc {
@@ -67,16 +70,20 @@ struct TeamPolicyDesc {
   int chunk_size;
 };
 
+using CapturedPolicy =
+    std::variant<NoPolicyDesc, ScalarPolicyDesc, RangePolicyDesc,
+                 MDRangePolicyDesc, TeamPolicyDesc>;
+
+std::error_code write_adeca_json(const std::filesystem::path& path,
+                                 const CapturedPolicy& policy);
+
 ViewDumpResult create_kernel_dump(
     const AllocationSnapshot& input_snapshot,
     const std::vector<std::byte>& functor_data,
     const std::vector<std::byte>& nvcc_inner_lambda_data,
     const std::unordered_map<std::string, std::string>& metadata,
-    const std::variant<krepe::NoPolicyDesc, krepe::ScalarPolicyDesc,
-                       krepe::RangePolicyDesc, krepe::MDRangePolicyDesc,
-                       krepe::TeamPolicyDesc>& policy,
-    std::string_view label, std::uint64_t kernel_id,
-    std::uint64_t kernel_invocation);
+    const CapturedPolicy& policy, std::string_view label,
+    std::uint64_t kernel_id, std::uint64_t kernel_invocation);
 
 ViewDumpResult append_kernel_output(const AllocationSnapshot& output_snapshot,
                                     std::string_view filename);
