@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include <Kokkos_Core.hpp>
 #include <krepe/common/extended_lambda_utils.hpp>
@@ -109,6 +110,14 @@ void register_bounds(const Kokkos::RangePolicy<Args...>& policy,
                         schedule_to_string<typename Policy::schedule_type>(),
                         idx_type_size, idx_type_signed, begin, end,
                         policy.chunk_size(), implicit);
+}
+
+template <class Functor = void>
+void register_bounds(std::size_t upper_bound) {
+  using Space = typename Kokkos::Impl::FunctorPolicyExecutionSpace<
+      std::remove_cvref_t<Functor>, void>::execution_space;
+  register_bounds(Kokkos::RangePolicy<Space>(std::size_t{0}, upper_bound),
+                  /*implicit=*/true);
 }
 
 template <class... Args>
@@ -219,15 +228,11 @@ void parallel_for(const std::string& label, const Policy& policy,
                   Functor&& functor) {
   if (impl::next_invocation_will_dump(label.c_str())) {
     if constexpr (std::is_convertible_v<const Policy&, std::size_t>) {
-      // parallel_for(label, N, functor) uses an implicit range [0, N).
-      const Kokkos::RangePolicy range(0, static_cast<std::size_t>(policy));
-      impl::register_bounds(range, /*implicit=*/true);
-      Kokkos::parallel_for(label, range, replay_functor(functor));
+      impl::register_bounds<Functor>(policy);
     } else {
-      // parallel_for(label, policy, functor) supplies the policy to capture.
       impl::register_bounds(policy);
-      Kokkos::parallel_for(label, policy, replay_functor(functor));
     }
+    Kokkos::parallel_for(label, policy, replay_functor(functor));
   } else {
     Kokkos::parallel_for(label, policy, functor);
   }
