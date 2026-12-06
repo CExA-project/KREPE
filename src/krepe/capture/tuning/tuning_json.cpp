@@ -69,8 +69,23 @@ std::string format_adeca_json(const CapturedPolicy& policy) {
   }
   json += R"(],
   "constraints": [],
-  "simulators": [],
-  "objectives": [],
+  "simulators": [
+    {
+      "type": "Python",
+      "name": "KREPE",
+      "input_configuration_values": [)";
+  if (!values.empty()) json += R"("chunk_size")";
+  json += R"(],
+      "default_config": "krepe_adeca.py"
+    }
+  ],
+  "objectives": [
+    {
+      "name": "Avg Execution Time",
+      "function_name": "compute_mean",
+      "function_args": ["KREPE.output.KernelTime"]
+    }
+  ],
   "initial_solutions": [],
   "solver": {
     "type": "BayesianOptimizer",
