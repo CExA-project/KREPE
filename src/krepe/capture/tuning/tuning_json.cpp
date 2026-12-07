@@ -61,9 +61,9 @@ std::string format_adeca_json(const CapturedPolicy& policy) {
   if (!values.empty()) {
     json += R"(
     {"name": "chunk_size", "possible_values": [)";
-    for (std::size_t i = 0; i < values.size(); ++i) {
-      if (i > 0) json += ", ";
-      json += std::to_string(values[i]);
+    json += std::to_string(values[0]);
+    for (std::size_t i = 1; i < values.size(); ++i) {
+      json += ", " + std::to_string(values[i]);
     }
     json += "]}\n  ";
   }
