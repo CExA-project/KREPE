@@ -17,7 +17,9 @@ void (*add_metadata_function)(const char*, const char*, std::size_t) = nullptr;
 void (*copy_functor_function)(const std::byte*, std::size_t)         = nullptr;
 void (*copy_nvcc_lambda_function)(const std::byte*, std::size_t,
                                   const std::byte*, std::size_t)     = nullptr;
-decltype(&register_range_policy) register_range_policy_function      = nullptr;
+void (*register_range_policy_function)(const char*, const char*, std::size_t,
+                                       bool, std::uint64_t, std::uint64_t, int,
+                                       bool)                         = nullptr;
 void (*register_mdrange_policy_function)(const char*, const char*, std::size_t,
                                          const char*, const char*, std::size_t,
                                          bool, const std::int64_t*,
