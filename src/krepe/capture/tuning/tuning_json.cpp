@@ -49,8 +49,8 @@ std::vector<int> chunk_size_candidates_for_policy(
     return generate_chunk_size_candidates(*range, max_work);
   }
   if (const auto* team = std::get_if<TeamPolicyDesc>(&policy)) {
-    return generate_chunk_size_candidates(*team,
-                                          std::max(0, team->league_size));
+    const auto max_work = static_cast<std::uint64_t>(team->league_size);
+    return generate_chunk_size_candidates(*team, max_work);
   }
   return {};
 }
