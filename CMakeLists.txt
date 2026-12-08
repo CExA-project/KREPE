@@ -16,6 +16,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(KREPE_BUILD_EXAMPLES "Build KREPE examples" OFF)
 option(KREPE_BUILD_TESTS "Build KREPE tests" OFF)
+option(KREPE_EXPORT_ADECA_JSON "Export ADECA JSON alongside kernel captures" OFF)
 option(KREPE_ENABLE_WARNINGS "Enable compiler warning options for KREPE targets" ON)
 option(KREPE_ENABLE_ASAN "Enable AddressSanitizer instrumentation" OFF)
 option(KREPE_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer instrumentation" OFF)

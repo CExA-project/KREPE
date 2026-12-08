@@ -5,7 +5,7 @@ add_library(krepe_capture SHARED)
 add_library(KREPE::capture ALIAS krepe_capture)
 target_sources(
   krepe_capture
-  PRIVATE allocation_tracker.cpp memory_copy.cpp tuning/tuning_json.cpp view_dump.cpp kokkos_hooks.cpp
+  PRIVATE allocation_tracker.cpp memory_copy.cpp view_dump.cpp kokkos_hooks.cpp
   PRIVATE FILE_SET
           common_headers
           TYPE
@@ -17,6 +17,11 @@ target_sources(
 )
 target_link_libraries(krepe_capture PRIVATE KREPE::warnings KREPE::sanitizers)
 target_compile_features(krepe_capture PRIVATE cxx_std_20)
+
+if(KREPE_EXPORT_ADECA_JSON)
+  target_sources(krepe_capture PRIVATE tuning/tuning_json.cpp)
+  target_compile_definitions(krepe_capture PRIVATE KREPE_EXPORT_ADECA_JSON)
+endif()
 
 get_target_property(KOKKOS_INCLUDE_DIRS Kokkos::kokkos INCLUDE_DIRECTORIES)
 if(NOT KOKKOS_INCLUDE_DIRS)
