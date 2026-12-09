@@ -74,8 +74,10 @@ using CapturedPolicy =
     std::variant<NoPolicyDesc, ScalarPolicyDesc, RangePolicyDesc,
                  MDRangePolicyDesc, TeamPolicyDesc>;
 
+#if defined(KREPE_EXPORT_ADECA_JSON)
 std::error_code write_adeca_json(const std::filesystem::path& path,
                                  const CapturedPolicy& policy);
+#endif
 
 ViewDumpResult create_kernel_dump(
     const AllocationSnapshot& input_snapshot,

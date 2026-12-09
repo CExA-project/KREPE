@@ -227,7 +227,7 @@ template <class Policy, class Functor>
 void parallel_for(const std::string& label, const Policy& policy,
                   Functor&& functor) {
   if (impl::next_invocation_will_dump(label.c_str())) {
-    if constexpr (std::is_convertible_v<const Policy&, std::size_t>) {
+    if constexpr (std::is_integral_v<Policy>) {
       impl::register_bounds<Functor>(policy);
     } else {
       impl::register_bounds(policy);

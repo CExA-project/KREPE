@@ -176,7 +176,7 @@ krepe::ViewDumpResult dump_input_views(const std::string& label,
     log_dump_failure("in", result, kernel_id, invocation);
     return result;
   }
-#ifdef KREPE_EXPORT_ADECA_JSON
+#if defined(KREPE_EXPORT_ADECA_JSON)
   std::filesystem::path json_path(result.filename);
   json_path.replace_extension(".json");
   if (const auto error = krepe::write_adeca_json(json_path, policy)) {
