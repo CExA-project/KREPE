@@ -18,6 +18,11 @@ target_sources(
 target_link_libraries(krepe_capture PRIVATE KREPE::warnings KREPE::sanitizers)
 target_compile_features(krepe_capture PRIVATE cxx_std_20)
 
+if(KREPE_EXPORT_ADECA_JSON)
+  target_sources(krepe_capture PRIVATE tuning/tuning_json.cpp)
+  target_compile_definitions(krepe_capture PRIVATE KREPE_EXPORT_ADECA_JSON)
+endif()
+
 get_target_property(KOKKOS_INCLUDE_DIRS Kokkos::kokkos INCLUDE_DIRECTORIES)
 if(NOT KOKKOS_INCLUDE_DIRS)
   get_target_property(KOKKOS_INCLUDE_DIRS Kokkos::kokkos INTERFACE_INCLUDE_DIRECTORIES)

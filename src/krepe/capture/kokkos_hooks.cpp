@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <optional>
 #include <iostream>
 #include <mutex>
@@ -31,7 +32,6 @@
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
-#include <variant>
 #include <vector>
 
 #if defined(__linux__)
@@ -78,10 +78,7 @@ krepe::AllocationTracker allocation_tracker;
 std::vector<std::byte> functor_data;
 std::vector<std::byte> nvcc_inner_lambda_data;
 std::unordered_map<std::string, std::string> metadata;
-std::variant<krepe::NoPolicyDesc, krepe::ScalarPolicyDesc,
-             krepe::RangePolicyDesc, krepe::MDRangePolicyDesc,
-             krepe::TeamPolicyDesc>
-    policy = krepe::NoPolicyDesc{};
+krepe::CapturedPolicy policy;
 
 std::string dump_kernel_label;
 std::optional<std::uint64_t> dump_kernel_invocation = 1;
@@ -177,7 +174,15 @@ krepe::ViewDumpResult dump_input_views(const std::string& label,
                                 metadata, policy, label, kernel_id, invocation);
   if (!result.ok) {
     log_dump_failure("in", result, kernel_id, invocation);
+    return result;
   }
+#if defined(KREPE_EXPORT_ADECA_JSON)
+  std::filesystem::path json_path(result.filename);
+  json_path.replace_extension(".json");
+  if (const auto error = krepe::write_adeca_json(json_path, policy)) {
+    log_line("tuning_json_failed path=", json_path, " error=", error.message());
+  }
+#endif
   return result;
 }
 
@@ -388,17 +393,12 @@ KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_copy_nvcc_lambda(
   }
 }
 
-KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_register_scalar_policy(
-    std::uint64_t N) {
-  policy = krepe::ScalarPolicyDesc(N);
-}
-
 KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_register_range_policy(
     const char* space, const char* schedule, std::size_t index_type_size,
     bool index_type_signed, std::uint64_t begin, std::uint64_t end,
-    int chunk_size) {
+    int chunk_size, bool implicit) {
   policy = krepe::RangePolicyDesc({index_type_size, index_type_signed}, space,
-                                  schedule, begin, end, chunk_size);
+                                  schedule, begin, end, chunk_size, implicit);
 }
 
 KOKKOS_HOOKS_EXPORT void krepe_kernel_dump_register_mdrange_policy(
