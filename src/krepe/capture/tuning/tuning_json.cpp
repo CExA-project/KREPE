@@ -12,6 +12,7 @@
 #include <fstream>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <variant>
@@ -20,10 +21,18 @@
 namespace krepe {
 namespace {
 
+// Only tune chunk_size on supported backends. This saves the tuner from
+// trying values that have no effect on CUDA, HIP, or Serial.
+// TODO: Enable HPX once replay works, and SYCL RangePolicy once replay
+// supports SYCL.
+bool uses_chunk_size(std::string_view space) {
+  return space == "OpenMP" || space == "Threads";
+}
+
 template <class Policy>
 std::vector<int> generate_chunk_size_candidates(const Policy& policy,
                                                 std::uint64_t max_work) {
-  if (max_work == 0) return {};
+  if (max_work == 0 || !uses_chunk_size(policy.space)) return {};
 
   const int captured = policy.chunk_size;
   std::vector<int> values;
