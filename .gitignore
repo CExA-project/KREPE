@@ -19,6 +19,7 @@ krepe_*.json
 # Documentation environment and generated site
 /.venv/
 /site/
+/docs/reference/
 
 # build directories in source tree
 /build*
